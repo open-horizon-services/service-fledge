@@ -13,6 +13,13 @@ export ARCH := amd64
 export DOCKER_IMAGE_BASE ?= $(DOCKER_HUB_ID)/service-fledge
 export DOCKER_IMAGE_VERSION ?= 1.9.2
 
+# Ubuntu base image version, passed to the upstream generic Dockerfile as its `version` build-arg
+export UBUNTU_VERSION ?= 24.04
+# Fledge package archive channel on archives.fledge-iot.org (latest, nightly, fixes/FOGL-XXXX, ...)
+export FLEDGE_PKG_VERSION ?= latest
+# Extra Fledge plug-in packages (space-separated) appended to the default `fledge fledge-gui` packages at image build time
+export FLEDGE_PACKAGES ?=
+
 # Fledge customizations
 export FLEDGE_REST_API_PORT ?= 8083
 # not using 8081 since it conflicts with hzn CLI
@@ -25,9 +32,11 @@ OS := $(shell uname -s)
 default: run browse
 
 init:
-# Get the latest official Dockerfile from fledge project
-	@curl -sS https://raw.githubusercontent.com/fledge-iot/fledge-pkg/develop/docker/latest/Dockerfile.ubuntu1804-arm64 > Dockerfile.arm64
-	@curl -sS https://raw.githubusercontent.com/fledge-iot/fledge-pkg/develop/docker/latest/Dockerfile.ubuntu2004 > Dockerfile.amd64
+# Get the generic multi-arch Dockerfile (and its setup script + nginx.conf, which it COPYs from the build context) from the upstream fledge-pkg project.
+# This single Dockerfile serves both architectures and every Ubuntu version; `build` selects them with --build-arg version=$(UBUNTU_VERSION) arch=...
+	@curl -sS https://raw.githubusercontent.com/fledge-iot/fledge-pkg/develop/docker/Dockerfile > Dockerfile.fledge
+	@curl -sS https://raw.githubusercontent.com/fledge-iot/fledge-pkg/develop/docker/setup.sh > setup.sh
+	@curl -sS https://raw.githubusercontent.com/fledge-iot/fledge-pkg/develop/docker/nginx.conf > nginx.conf
 # ensure you are logged in so that you can push built images to DockerHub
 	docker login
 # enable cross-arch builds using buildx from Docker Desktop
@@ -38,8 +47,8 @@ init:
 build:
 # build arm64 container on x86_64 host machine and push to DockerHub
 # NOTE: takes about 15 minutes to build on MacBook Pro
-	@docker buildx build --push --platform linux/arm64 -t $(DOCKER_IMAGE_BASE)_arm64:$(DOCKER_IMAGE_VERSION) -f ./Dockerfile.arm64 .
-	@docker buildx build --push --platform linux/amd64 -t $(DOCKER_IMAGE_BASE)_amd64:$(DOCKER_IMAGE_VERSION) -f ./Dockerfile.amd64 .
+	@docker buildx build --push --platform linux/arm64 -t $(DOCKER_IMAGE_BASE)_arm64:$(DOCKER_IMAGE_VERSION) -f ./Dockerfile.fledge --build-arg version=$(UBUNTU_VERSION) --build-arg arch=aarch64 --build-arg package_version=$(FLEDGE_PKG_VERSION) --build-arg packages="$(FLEDGE_PACKAGES)" .
+	@docker buildx build --push --platform linux/amd64 -t $(DOCKER_IMAGE_BASE)_amd64:$(DOCKER_IMAGE_VERSION) -f ./Dockerfile.fledge --build-arg version=$(UBUNTU_VERSION) --build-arg arch=x86_64 --build-arg package_version=$(FLEDGE_PKG_VERSION) --build-arg packages="$(FLEDGE_PACKAGES)" .
 
 push:
 	@echo push is not needed since build includes push
