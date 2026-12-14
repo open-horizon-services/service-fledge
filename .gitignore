@@ -1,5 +1,8 @@
 .DS_Store
 **/.DS_Store
 Dockerfile.*
+# fetched by `make init` from upstream fledge-pkg (see Makefile)
+setup.sh
+nginx.conf
 .vscode
 **/.vscode

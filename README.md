@@ -41,7 +41,7 @@ export SERVICE_ORG_ID=<service org ID>
 
 ## Installation
 
-TBD: Determine if you need any plug-ins on the deployed instance.
+If you need additional Fledge plug-ins on the deployed instance, see [Plug-ins](#plug-ins) below — plug-ins are baked into the container image at build time.
 
 NOTE: The REST API has been changed from the original default port of 8081 to 8083 since 8081 is reserved for the Open Horizon Agent REST API calls.  All ports can be overridden through environment variables.
 
@@ -80,6 +80,33 @@ Check that the agent is in an unconfigured state, and that it can communicate wi
 To manually run fledge locally as a test, enter `make`.  This will open a browser window, but it may do so before fledge is completely ready.  If you get a blank web page, wait about 10 seconds or so and reload the page.  Running `make attach` will connect you to a prompt running inside the container, and you can end that session by entering `exit`.  When you are done, run `make stop` in the terminal to end the test.
 
 To create [the service definition](https://github.com/open-horizon/examples/blob/master/edge/services/helloworld/CreateService.md#build-publish-your-hw), publish it to the hub, and then form an agreement to download and run fledge, enter `make publish`.  When installation is complete and an agreement has been formed, exit the watch command with Control-C.  You may then open a browser pointing to fledge by entering `make browse` or visiting [http://localhost:8082/](http://localhost:8082/) in a web browser.
+
+## Plug-ins
+
+Fledge plug-ins (south services such as `fledge-south-sinusoid`, north services such as `fledge-north-http-north`, filters, etc.) are Debian packages from the Fledge package archive, the same archive the `fledge` and `fledge-gui` packages come from. There is no plug-in installation at deployment time in this service:
+
+* The service definition in `horizon/service.definition.json` declares no `userInput`, no configuration files, and no mounted volumes, so there is currently no way to add a plug-in as service configuration (user input) or as an externally mounted volume on a deployed node.
+* Instead, plug-ins are added at **image build time**. The upstream generic Dockerfile fetched by `make init` accepts a `packages` build argument that is appended to its default packages (`fledge fledge-gui`) and installed by its `setup.sh`. This Makefile exposes that argument as `FLEDGE_PACKAGES`:
+
+  ``` shell
+  export FLEDGE_PACKAGES="fledge-south-sinusoid fledge-north-http-north"
+  make init   # fetches the upstream Dockerfile, setup.sh, and nginx.conf (once)
+  make build  # builds and pushes both arch images with the plug-in packages included
+  ```
+
+  Package names are the Debian package names published by the Fledge project; see the upstream `docker/README.md` in [fledge-pkg](https://github.com/fledge-iot/fledge-pkg/blob/develop/docker/README.md) for examples of the `packages` argument. Set `FLEDGE_PKG_VERSION` (default `latest`) to select a different archive channel on `archives.fledge-iot.org` if the plug-in package you need is only published there.
+* Because a plug-in changes the image, deploying it means publishing a new service version pointing at the rebuilt image (override `DOCKER_IMAGE_BASE` and/or `DOCKER_IMAGE_VERSION`, then `make publish`). Once a plug-in package is in the image, create and configure instances of it through Fledge's own web UI / REST API as you would on a standalone Fledge system (see [Usage](#usage) above).
+
+### Ubuntu base image
+
+`make init` fetches the single generic multi-arch Dockerfile from the upstream [fledge-pkg](https://github.com/fledge-iot/fledge-pkg/blob/develop/docker/Dockerfile) project (the per-version `docker/latest/Dockerfile.ubuntu1804*` / `Dockerfile.ubuntu2004` files are no longer used, so arm64 and amd64 images are now built from the same Dockerfile). The Ubuntu version is selected with the `UBUNTU_VERSION` make variable, which defaults to `24.04`:
+
+``` shell
+export UBUNTU_VERSION=24.04   # default
+make build
+```
+
+Upstream publishes Fledge packages for Ubuntu 24.04 for both `x86_64` and `aarch64` (see the platform table in the upstream Fledge documentation, which lists `archives.fledge-iot.org/latest/ubuntu2404/x86_64` and `.../aarch64`), and the generic Dockerfile installs them with a `signed-by` apt source — unlike the legacy per-version Dockerfiles, which used the deprecated `apt-key`. After changing the base image, rebuild and republish (`make build`, then `make publish`) with a new `DOCKER_IMAGE_VERSION` so deployed nodes pull the Ubuntu 24.04 image instead of a cached earlier one.
 
 ## Advanced details
 
